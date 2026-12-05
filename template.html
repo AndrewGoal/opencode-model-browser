@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenCode 模型浏览器</title>
+<style>
+  :root {
+    --bg: #fafafa; --panel: #ffffff; --border: #e4e4e7; --text: #18181b;
+    --muted: #71717a; --accent: #2563eb; --accent-bg: #eff6ff;
+    --free-bg: #f0fdf4; --free-text: #15803d; --code-bg: #f4f4f5;
+    --chip-bg: #f4f4f5; --chip-text: #52525b; --row-hover: #f4f4f5;
+  }
+  html[data-theme="dark"] {
+    --bg: #080808; --panel: #111114; --border: #26262a; --text: #e4e4e7;
+    --muted: #a1a1aa; --accent: #60a5fa; --accent-bg: #16233d;
+    --free-bg: #0d2818; --free-text: #4ade80; --code-bg: #1c1c20;
+    --chip-bg: #1c1c20; --chip-text: #a1a1aa; --row-hover: #1a1a1e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px;
+    line-height: 1.5; padding: 24px; max-width: 980px; margin: 0 auto;
+  }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+  h1 { font-size: 20px; font-weight: 700; }
+  .stats { color: var(--muted); font-size: 13px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+  input[type="search"] {
+    flex: 1 1 240px; min-width: 200px; padding: 8px 12px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; outline: none;
+  }
+  input[type="search"]:focus { border-color: var(--accent); }
+  select {
+    padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--panel); color: var(--text); font-size: 14px; outline: none; cursor: pointer;
+  }
+  button {
+    padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--panel); color: var(--text); font-size: 13px; cursor: pointer;
+    transition: background .15s;
+  }
+  button:hover { background: var(--row-hover); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.1); background: var(--accent); }
+  .hint {
+    font-size: 12px; color: var(--muted); background: var(--accent-bg);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-bottom: 16px;
+  }
+  .hint code { background: var(--code-bg); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+  .provider { margin-bottom: 20px; }
+  .provider-head {
+    display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;
+    padding: 6px 0; font-weight: 700; font-size: 15px;
+  }
+  .provider-head .count {
+    font-weight: 400; font-size: 12px; color: var(--muted);
+    background: var(--chip-bg); padding: 1px 8px; border-radius: 999px;
+  }
+  .provider-head .arrow { color: var(--muted); transition: transform .15s; font-size: 12px; }
+  .provider.collapsed .arrow { transform: rotate(-90deg); }
+  .provider.collapsed .models { display: none; }
+  .model-row {
+    display: grid; grid-template-columns: minmax(140px, 220px) 1fr auto; gap: 10px;
+    align-items: center; padding: 7px 10px; border-radius: 8px; cursor: copy;
+    border: 1px solid transparent;
+  }
+  .model-row:hover { background: var(--row-hover); border-color: var(--border); }
+  .model-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-id {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .model-id::after { content: "  ⎘"; opacity: 0; font-size: 12px; color: var(--muted); }
+  .model-row:hover .model-id::after { opacity: 1; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .badge {
+    font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--chip-bg);
+    color: var(--chip-text); white-space: nowrap;
+  }
+  .badge.free { background: var(--free-bg); color: var(--free-text); font-weight: 600; }
+  .badge.cap { background: var(--accent-bg); color: var(--accent); }
+  .badge.var { background: var(--code-bg); color: var(--muted); }
+  mark { background: #fde047; color: inherit; border-radius: 2px; padding: 0 1px; }
+  .empty { text-align: center; color: var(--muted); padding: 48px 0; }
+  #toast {
+    position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%) translateY(20px);
+    background: var(--text); color: var(--bg); padding: 8px 18px; border-radius: 999px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: all .2s; z-index: 10;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 720px) {
+    body { padding: 14px; }
+    .model-row { grid-template-columns: 1fr; }
+    .badges { justify-content: flex-start; }
+    .model-id { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>OpenCode 模型浏览器</h1>
+  <span class="stats" id="stats"></span>
+  <span style="flex:1"></span>
+  <button id="themeBtn" title="切换主题">🌓 主题</button>
+</header>
+
+<div class="controls">
+  <input type="search" id="search" placeholder="搜索模型名 / ID（支持模糊匹配）…" autocomplete="off">
+  <select id="providerSel"><option value="">全部供应商</option></select>
+  <button id="freeBtn" title="只看免费模型">☑ 免费</button>
+  <button class="primary" id="copyAll">📋 复制全部模型名</button>
+</div>
+
+<div class="hint">
+  点击任意一行即可复制 <b>完整模型名</b>（含供应商前缀，如 <code>openrouter/openai/gpt-6-luna</code>），可直接粘贴到对话里让我切换模型，或粘进配置。
+  数据由 <code>./refresh.sh</code> 一键刷新。
+</div>
+
+<div id="list"></div>
+<div id="empty" class="empty" style="display:none">没有匹配的模型</div>
+<div id="toast"></div>
+
+<script>
+const MODEL_DATA = null; // 由 refresh.mjs 注入实际数据
+
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const hl = (s, q) => q ? esc(s).replace(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"), "<mark>$1</mark>") : esc(s);
+
+  const CAP_LABELS = { tools: "🔧", image: "🖼", video: "🎬", audio: "🎙", pdf: "📄", text: "✍" };
+
+  // ---- data prep ----
+  const providers = {};
+  for (const m of MODEL_DATA || []) {
+    (providers[m.providerID] = providers[m.providerID] || {
+      id: m.providerID, name: m.providerName || m.providerID, models: []
+    }).models.push(m);
+  }
+  const provList = Object.values(providers).sort((a, b) => b.models.length - a.models.length || a.name.localeCompare(b.name));
+
+  // ---- theme ----
+  const savedTheme = localStorage.getItem("mb-theme") ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = savedTheme;
+  $("#themeBtn").onclick = () => {
+    document.documentElement.dataset.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("mb-theme", document.documentElement.dataset.theme);
+  };
+
+  // ---- provider select ----
+  const sel = $("#providerSel");
+  provList.forEach(p => {
+    const o = document.createElement("option");
+    o.value = p.id; o.textContent = `${p.name}（${p.models.length}）`;
+    sel.appendChild(o);
+  });
+
+  // ---- helpers ----
+  const isFree = (m) => (m.cost || []).every(c => !c.input && !c.output);
+  const capBadges = (m) => {
+    const caps = m.capabilities || {};
+    return Object.keys(CAP_LABELS).filter(k => caps[k]).map(k => CAP_LABELS[k]);
+  };
+  const costText = (m) => {
+    const c = (m.cost || [])[0];
+    if (!c) return "";
+    if (!c.input && !c.output) return "免费";
+    const f = (n) => +n === 0 ? "0" : (+n).toFixed(+n < 0.01 ? 4 : +n < 1 ? 3 : 2).replace(/0+$/, "").replace(/\.$/, "");
+    const extra = (m.cost || []).length > 1 ? "+" : "";
+    return `$${f(c.input)}/$${f(c.output)} ${extra}`;
+  };
+
+  // ---- render ----
+  const state = { q: "", prov: "", freeOnly: false, collapsed: new Set() };
+
+  function render() {
+    const q = state.q.trim().toLowerCase();
+    const list = $("#list"); list.innerHTML = "";
+    let shown = 0;
+    for (const p of provList) {
+      if (state.prov && p.id !== state.prov) continue;
+      const models = p.models.filter(m => {
+        if (state.freeOnly && !isFree(m)) return false;
+        if (!q) return true;
+        return (m.name + " " + m.id).toLowerCase().includes(q) ||
+               (m.providerID + "/" + m.modelID).toLowerCase().includes(q);
+      });
+      if (!models.length) continue;
+      shown += models.length;
+      const sec = document.createElement("div");
+      sec.className = "provider" + (state.collapsed.has(p.id) ? " collapsed" : "");
+      sec.innerHTML = `<div class="provider-head"><span class="arrow">▼</span>${esc(p.name)}<span class="count">${models.length} 个</span></div>`;
+      const ml = document.createElement("div");
+      ml.className = "models";
+      for (const m of models) {
+        const caps = capBadges(m);
+        const row = document.createElement("div");
+        row.className = "model-row";
+        row.title = "点击复制完整模型名";
+        row.innerHTML =
+          `<div class="model-name">${hl(m.name, q)}</div>` +
+          `<div class="model-id">${hl(m.providerID + "/" + m.modelID, q)}</div>` +
+          `<div class="badges">` +
+            `${isFree(m) ? '<span class="badge free">免费</span>' : ""}` +
+            (m.variants && m.variants.length ? `<span class="badge var">${m.variants.length} 变体</span>` : "") +
+            caps.map(c => `<span class="badge cap">${c}</span>`).join("") +
+            (costText(m) ? `<span class="badge">${costText(m)}</span>` : "") +
+          `</div>`;
+        row.onclick = () => copyText(m.providerID + "/" + m.modelID, m.name);
+        ml.appendChild(row);
+      }
+      sec.querySelector(".provider-head").onclick = () => {
+        state.collapsed.has(p.id) ? state.collapsed.delete(p.id) : state.collapsed.add(p.id);
+        sec.classList.toggle("collapsed");
+      };
+      sec.appendChild(ml);
+      list.appendChild(sec);
+    }
+    $("#empty").style.display = shown ? "none" : "block";
+    $("#stats").textContent = `${(MODEL_DATA || []).length} 个模型 · ${provList.length} 个供应商` +
+      (state.freeOnly ? " · 仅免费" : "");
+  }
+
+  // ---- copy ----
+  let toastTimer;
+  function copyText(text, label) {
+    const done = () => toast(`已复制：${text}`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+    } else fallbackCopy(text, done);
+  }
+  function fallbackCopy(text, done) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove(); done();
+  }
+  function toast(msg) {
+    const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+
+  // ---- events ----
+  $("#search").addEventListener("input", e => { state.q = e.target.value; render(); });
+  sel.addEventListener("change", e => { state.prov = e.target.value; render(); });
+  $("#freeBtn").addEventListener("click", e => {
+    state.freeOnly = !state.freeOnly;
+    e.target.style.background = state.freeOnly ? "var(--accent-bg)" : "";
+    e.target.style.color = state.freeOnly ? "var(--accent)" : "";
+    e.target.style.borderColor = state.freeOnly ? "var(--accent)" : "";
+    render();
+  });
+  $("#copyAll").addEventListener("click", () => {
+    const q = state.q.trim().toLowerCase(), prov = state.prov;
+    const names = (MODEL_DATA || []).filter(m => {
+      if (prov && m.providerID !== prov) return false;
+      if (state.freeOnly && !isFree(m)) return false;
+      if (!q) return true;
+      return (m.name + " " + m.id).toLowerCase().includes(q) ||
+             (m.providerID + "/" + m.modelID).toLowerCase().includes(q);
+    }).map(m => m.providerID + "/" + m.modelID);
+    if (!names.length) return toast("没有可复制的模型");
+    copyText(names.join("\n"), `已复制 ${names.length} 个模型名`);
+  });
+
+  if (!MODEL_DATA || !MODEL_DATA.length) {
+    $("#list").innerHTML = `<div class="empty">暂无数据，请先运行 <code>./refresh.sh</code> 刷新</div>`;
+    return;
+  }
+  render();
+})();
+</script>
+</body>
+</html>
